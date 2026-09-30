@@ -1,13 +1,3 @@
-"""
-Client de chat TCP : chat privé + chat de groupe (Python, sockets, threads).
-
-Un thread écoute le serveur et affiche les messages reçus pendant que le
-thread principal lit la saisie de l'utilisateur : on peut donc envoyer et
-recevoir en même temps.
-
-Utilisation : python client.py [--host 127.0.0.1] [--port 5000]
-"""
-
 import argparse
 import json
 import shutil
@@ -18,24 +8,21 @@ import threading
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5000
 
-HELP = """Commandes disponibles :
-  /users                     liste des utilisateurs connectés
-  /msg <pseudo> <texte>      message privé
-  /groups                    liste des groupes et de leurs membres
-  /create <groupe>           créer un groupe (vous en devenez membre)
-  /join <groupe>             rejoindre un groupe
-  /leave <groupe>            quitter un groupe
-  /group <groupe> <texte>    envoyer un message à un groupe
-  /help                      afficher cette aide
-  /quit                      quitter"""
+HELP = """Commandes simples :
+  /dm <pseudo> <texte>       envoyer un message privé
+  /salon <salon> <texte>     envoyer un message dans le salon
+  /online                    voir les personnes connectées
+  /views                     voir les salons existants
+  /new <salon>               créer un salon
+  /join <salon>              rejoindre un salon
+  /quit                      quitter le chat
+  /out                       quitte aussi le chat"""
 
 print_lock = threading.Lock()
 state = {"running": True, "closing": False}
 
 
-# --- Affichage ----------------------------------------------------------------
 def show(text, prompt=True):
-    """Affiche un texte sans casser la ligne de saisie en cours."""
     with print_lock:
         width = shutil.get_terminal_size((80, 20)).columns - 1
         print("\r" + " " * width + "\r" + text)
@@ -44,58 +31,62 @@ def show(text, prompt=True):
 
 
 def format_message(msg, me):
-    """Transforme un message du serveur en texte lisible (ou None)."""
-    mtype = msg.get("type")
+    msg_type = msg.get("type")
 
-    if mtype == "INCOMING_MSG":
+    if msg_type == "INCOMING_MSG":
         sender = msg.get("from", "?")
         text = msg.get("text", "")
-        if msg.get("kind") == "group":
+        room = msg.get("group") or msg.get("room")
+        kind = msg.get("kind")
+
+        if kind == "group" or room:
             who = "vous" if sender == me else sender
-            return f"[#{msg.get('group', '?')}] {who} : {text}"
+            return f"[#{room or '?'}] {who} : {text}"
+
         if sender == me:
             return f"[privé -> {msg.get('to', '?')}] {text}"
         return f"[privé] {sender} : {text}"
 
-    if mtype == "OK":
+    if msg_type == "OK":
         return f"[ok] {msg.get('message', '')}"
-    if mtype == "ERROR":
+    if msg_type == "ERROR":
         return f"[erreur] {msg.get('message', '')}"
-    if mtype == "INFO":
+    if msg_type == "INFO":
         return f"* {msg.get('message', '')}"
 
-    if mtype == "USER_LIST":
+    if msg_type == "USER_LIST":
         users = msg.get("users", [])
-        return f"Utilisateurs connectés ({len(users)}) : " + ", ".join(users)
+        return f"Membres connectés ({len(users)}) : {', '.join(users) if users else 'aucun'}"
 
-    if mtype == "GROUP_LIST":
+    if msg_type == "GROUP_LIST":
         groups = msg.get("groups", [])
         if not groups:
-            return "Aucun groupe pour le moment. Créez-en un avec /create <groupe>."
-        lines = ["Groupes :"]
-        for g in groups:
-            lines.append(f"  #{g.get('name')} : {', '.join(g.get('members', []))}")
+            return "Aucun salon pour le moment. Crée un salon avec /new <nom>."
+        lines = ["Salons :"]
+        for group in groups:
+            members = ", ".join(group.get("members", [])) or "aucun membre"
+            lines.append(f"  #{group.get('name')} : {members}")
         return "\n".join(lines)
 
     return None
 
 
-# --- Réseau -------------------------------------------------------------------
 def send(sock, obj):
-    sock.sendall((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+    payload = json.dumps(obj, ensure_ascii=False) + "\n"
+    sock.sendall(payload.encode("utf-8"))
 
 
 def receive_loop(reader, me):
-    """Thread d'écoute : affiche tout ce que le serveur envoie."""
     try:
         for line in reader:
-            line = line.strip()
-            if not line:
+            cleaned = line.strip()
+            if not cleaned:
                 continue
             try:
-                msg = json.loads(line)
+                msg = json.loads(cleaned)
             except ValueError:
                 continue
+
             text = format_message(msg, me)
             if text:
                 show(text)
@@ -108,27 +99,27 @@ def receive_loop(reader, me):
 
 
 def login(sock, reader):
-    """Demande un pseudo jusqu'à ce que le serveur l'accepte."""
     while True:
         name = input("Pseudo : ").strip()
         if not name:
             continue
+
         send(sock, {"type": "LOGIN", "username": name})
         line = reader.readline()
         if not line:
             raise ConnectionError("Le serveur a fermé la connexion.")
+
         msg = json.loads(line)
         if msg.get("type") == "OK":
             print(f"[ok] {msg.get('message', '')}")
             return name
+
         print(f"[erreur] {msg.get('message', '')}")
 
 
-# --- Commandes de l'utilisateur ----------------------------------------------
 def handle_input(sock, line):
-    """Traite une ligne saisie. Retourne False pour quitter."""
     if not line.startswith("/"):
-        show("Commande attendue (ex. /msg, /group). Tapez /help.")
+        show("Commande attendue. Tape /help pour voir la liste.")
         return True
 
     parts = line.split(maxsplit=2)
@@ -136,46 +127,54 @@ def handle_input(sock, line):
     arg1 = parts[1] if len(parts) > 1 else None
     arg2 = parts[2] if len(parts) > 2 else None
 
-    if cmd == "/quit":
+    if cmd in {"/quit", "/out"}:
         return False
-    if cmd == "/help":
+
+    if cmd in {"/help", "/aide"}:
         show(HELP)
-    elif cmd == "/users":
+        return True
+
+    if cmd in {"/online", "/who", "/users"}:
         send(sock, {"type": "LIST_USERS"})
-    elif cmd == "/groups":
+        return True
+
+    if cmd in {"/views", "/rooms", "/groups"}:
         send(sock, {"type": "LIST_GROUPS"})
-    elif cmd == "/msg":
+        return True
+
+    if cmd in {"/dm", "/msg", "/message"}:
         if not arg1 or not arg2:
-            show("Usage : /msg <pseudo> <texte>")
+            show("Usage : /dm <pseudo> <message>")
         else:
             send(sock, {"type": "PRIVATE_MSG", "to": arg1, "text": arg2})
-    elif cmd == "/create":
-        if not arg1:
-            show("Usage : /create <groupe>")
-        else:
-            send(sock, {"type": "GROUP_CREATE", "group": arg1})
-    elif cmd == "/join":
-        if not arg1:
-            show("Usage : /join <groupe>")
-        else:
-            send(sock, {"type": "GROUP_JOIN", "group": arg1})
-    elif cmd == "/leave":
-        if not arg1:
-            show("Usage : /leave <groupe>")
-        else:
-            send(sock, {"type": "GROUP_LEAVE", "group": arg1})
-    elif cmd == "/group":
+        return True
+
+    if cmd in {"/salon", "/group", "/room", "/envoyer", "/cast"}:
         if not arg1 or not arg2:
-            show("Usage : /group <groupe> <texte>")
+            show("Usage : /salon <salon> <message>")
         else:
             send(sock, {"type": "GROUP_MSG", "group": arg1, "text": arg2})
-    else:
-        show(f"Commande inconnue : {cmd}. Tapez /help.")
+        return True
+
+    if cmd in {"/new", "/create", "/creer"}:
+        if not arg1:
+            show("Usage : /new <salon>")
+        else:
+            send(sock, {"type": "GROUP_CREATE", "group": arg1})
+        return True
+
+    if cmd in {"/join", "/rejoindre"}:
+        if not arg1:
+            show("Usage : /join <salon>")
+        else:
+            send(sock, {"type": "GROUP_JOIN", "group": arg1})
+        return True
+
+    show(f"Commande inconnue : {cmd}. Tape /help.")
     return True
 
 
 def main():
-    # Évite les plantages d'affichage dans les consoles Windows (accents, etc.)
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="replace")
@@ -192,6 +191,7 @@ def main():
     except OSError as exc:
         print(f"Impossible de se connecter à {args.host}:{args.port} : {exc}")
         return 1
+
     sock.settimeout(None)
     reader = sock.makefile("r", encoding="utf-8", newline="\n")
 
@@ -203,7 +203,7 @@ def main():
         return 1
 
     threading.Thread(target=receive_loop, args=(reader, me), daemon=True).start()
-    print("Tapez /help pour la liste des commandes.")
+    print("Tape /help pour voir les commandes.")
 
     try:
         while state["running"]:
@@ -211,11 +211,14 @@ def main():
                 line = input("> ")
             except (EOFError, KeyboardInterrupt):
                 break
+
             if not state["running"]:
                 break
+
             line = line.strip()
             if not line:
                 continue
+
             try:
                 if not handle_input(sock, line):
                     break
@@ -234,6 +237,7 @@ def main():
             pass
         sock.close()
         print("\nDéconnecté.")
+
     return 0
 
 
