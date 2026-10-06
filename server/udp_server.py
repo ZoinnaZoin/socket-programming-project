@@ -1,14 +1,11 @@
 from socket import *
 
-serverPort = 5556  # port different de la version TCP pour pas que ca rentre en conflit
+serverPort = 5556
 serverSocket = socket(AF_INET, SOCK_DGRAM)
 serverSocket.bind(('', serverPort))
 
 print("serveur udp lance sur le port", serverPort)
 
-# comme UDP c'est sans connexion, y a pas de "accept()" qui nous donne
-# un socket par client. du coup faut se debrouiller nous meme pour
-# retenir qui est qui -> un dico pseudo -> (ip, port)
 clients = {}
 
 
@@ -17,16 +14,12 @@ def envoyer(texte, adresse):
 
 
 def envoyer_a_tous(texte, sauf_pseudo=None):
-    # pas de vrai "broadcast" en udp comme le ferait un thread en tcp,
-    # on est obliges de boucler et d'envoyer a chacun un par un
     for pseudo in clients:
         if pseudo != sauf_pseudo:
             envoyer(texte, clients[pseudo])
 
 
 def trouver_pseudo(adresse):
-    # on cherche dans le dico qui correspond a cette adresse (ip, port)
-    # note: c'est pas hyper optimise mais pour un petit chat ca suffit largement
     for pseudo in clients:
         if clients[pseudo] == adresse:
             return pseudo
@@ -34,8 +27,6 @@ def trouver_pseudo(adresse):
 
 
 while True:
-    # recvfrom renvoie le message ET l'adresse de celui qui l'a envoye
-    # (obligatoire en udp puisqu'il y a pas de connexion permanente)
     data, clientAddress = serverSocket.recvfrom(2048)
     msg = data.decode().strip()
 
@@ -55,7 +46,6 @@ while True:
         envoyer_a_tous(pseudo + " a rejoint le chat", sauf_pseudo=pseudo)
         continue
 
-    # pour tous les autres messages il faut deja etre enregistre
     pseudo = trouver_pseudo(clientAddress)
     if pseudo is None:
         envoyer("fais d'abord /register ton_pseudo", clientAddress)
