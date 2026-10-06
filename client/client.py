@@ -1,12 +1,11 @@
 import argparse
 import json
-import shutil
 import socket
 import sys
 import threading
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 5000
+DEFAULT_PORT = 5555
 
 HELP = """Commandes simples :
   /dm <pseudo> <texte>       envoyer un message privé
@@ -24,8 +23,8 @@ state = {"running": True, "closing": False}
 
 def show(text, prompt=True):
     with print_lock:
-        width = shutil.get_terminal_size((80, 20)).columns - 1
-        print("\r" + " " * width + "\r" + text)
+        print()
+        print(text)
         if prompt:
             print("> ", end="", flush=True)
 
@@ -175,12 +174,6 @@ def handle_input(sock, line):
 
 
 def main():
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(errors="replace")
-        except AttributeError:
-            pass
-
     parser = argparse.ArgumentParser(description="Client de chat TCP")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)

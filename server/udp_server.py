@@ -1,7 +1,7 @@
-from socket import *
+import socket
 
 serverPort = 5556
-serverSocket = socket(AF_INET, SOCK_DGRAM)
+serverSocket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 serverSocket.bind(('', serverPort))
 
 print("serveur udp lance sur le port", serverPort)

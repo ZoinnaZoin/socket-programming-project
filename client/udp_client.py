@@ -1,32 +1,29 @@
-from socket import *
+import socket
 import threading
 
-serverName = "127.0.0.1"  # ip du serveur, a changer si c'est pas en local
-serverPort = 5556
+server_name = "127.0.0.1"
+server_port = 5556
 
 
 def ecouter_le_serveur(sock):
-    # meme principe que pour le client tcp, un thread a part pour
-    # recevoir en continu pendant qu'on tape nos messages
     while True:
         data, adresse_serveur = sock.recvfrom(2048)
         print(data.decode().strip())
 
 
-clientSocket = socket(AF_INET, SOCK_DGRAM)
+client_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
-thread = threading.Thread(target=ecouter_le_serveur, args=(clientSocket,))
+thread = threading.Thread(target=ecouter_le_serveur, args=(client_socket,))
 thread.daemon = True
 thread.start()
 
 pseudo = input("entre ton pseudo : ").strip()
 if pseudo == "":
     print("pseudo invalide")
-    exit()
+    client_socket.close()
+    raise SystemExit
 
-# en udp y a pas de connect() qui etablit vraiment une connexion,
-# du coup on doit remettre l'adresse du serveur a chaque envoi
-clientSocket.sendto(("/register " + pseudo).encode(), (serverName, serverPort))
+client_socket.sendto(("/register " + pseudo).encode(), (server_name, server_port))
 
 print("c'est parti, tape tes messages (/quit, /list, /msg pseudo message)")
 
@@ -39,9 +36,9 @@ while True:
     if message == "":
         continue
 
-    clientSocket.sendto(message.encode(), (serverName, serverPort))
+    client_socket.sendto(message.encode(), (server_name, server_port))
 
     if message == "/quit":
         break
 
-clientSocket.close()
+client_socket.close()
