@@ -14,8 +14,7 @@ HELP = """Commandes simples :
   /views                     voir les salons existants
   /new <salon>               créer un salon
   /join <salon>              rejoindre un salon
-  /quit                      quitter le chat
-  /out                       quitte aussi le chat"""
+  /out                       quitter le chat"""
 
 print_lock = threading.Lock()
 state = {"running": True, "closing": False}
@@ -126,7 +125,7 @@ def handle_input(sock, line):
     arg1 = parts[1] if len(parts) > 1 else None
     arg2 = parts[2] if len(parts) > 2 else None
 
-    if cmd in {"/quit", "/out"}:
+    if cmd == "/out":
         return False
 
     if cmd in {"/help", "/aide"}:
